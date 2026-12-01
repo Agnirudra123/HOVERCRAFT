@@ -1,7 +1,7 @@
 # HoverBot 🛸🌊
 ### A Smart Vision-Guided Foam Hovercraft for Flood Reconnaissance & Survivor Assistance
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
 [![Platform](https://img.shields.io/badge/Hardware-ESP32--C3%20%7C%20Raspberry%20Pi%203B-blue)](https://www.raspberrypi.com/)
 [![WebRTC](https://img.shields.io/badge/Video-WebRTC%20WHEP%20(%3C100ms)-brightgreen)](https://github.com/bluenviron/mediamtx)
 [![Edge AI](https://img.shields.io/badge/AI-TensorFlow.js%20COCO--SSD-orange)](https://www.tensorflow.org/js)
