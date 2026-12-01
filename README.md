@@ -1,3 +1,5 @@
+
+
 # HoverBot 🛸🌊
 ### A Smart Vision-Guided Foam Hovercraft for Flood Reconnaissance & Survivor Assistance
 
@@ -14,13 +16,12 @@ It features a distributed dual-processor architecture, sub-100 ms glass-to-glass
 
 ## 📸 Prototype Gallery
 
-| Hardware Top View | Hardware Side Profile |
-| :---: | :---: |
-| ![HoverBot Top View](assets/hoverbot_top.jpg) | ![HoverBot Side View](assets/hoverbot_side.jpg) |
-
-| Ground Station HUD & Edge AI | Interactive 1.8" TFT Display |
-| :---: | :---: |
-| ![Operator HUD](assets/hud_dashboard.png) | ![TFT Screen](assets/tft_screen.jpg) |
+<img width="4320" height="7680" alt="DJI_20261129155119_0049_D(1)" src="https://github.com/user-attachments/assets/d0ed8a28-a18d-470a-af1f-f2a0bf64747a" />
+<img width="7680" height="4320" alt="DJI_20261129160257_0062_D(1)" src="https://github.com/user-attachments/assets/22a2a8ed-c99b-4aa5-8756-816717df050c" />
+<img width="7680" height="4320" alt="DJI_20261129160207_0058_D(2)" src="https://github.com/user-attachments/assets/23a59377-1f87-45e6-bc78-6a785beac0cf" />
+<img width="7680" height="4320" alt="DJI_20261129160207_0058_D(1)(1)" src="https://github.com/user-attachments/assets/844fb1e6-f81a-44a6-855a-fea714c2044c" />
+<img width="7680" height="4320" alt="DJI_20261129155233_0055_D(1)" src="https://github.com/user-attachments/assets/d8e9fabe-03a4-47ee-8174-7166935ce225" />
+<img width="7680" height="4320" alt="DJI_20261129155135_0051_D(1)" src="https://github.com/user-attachments/assets/0a1ef655-4fd3-46da-98a0-8f738107b908" />
 
 ---
 
