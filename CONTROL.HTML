@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HOVERBOT</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;height:100vh;background:#000;color:#fff;font:700 12px/1.2 system-ui,sans-serif;display:grid;grid-template-columns:76px 1fr 76px;gap:10px;padding:10px;overflow:hidden}
+.col{background:#090909;border:1px solid #2b2b2b;border-radius:10px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:8px;font-size:10px;letter-spacing:1.4px;color:#999}
+.bar{position:relative;flex:1;width:44px;background:#000;border:1px solid #3a3a3a;border-radius:7px;overflow:hidden}
+.bar i{position:absolute;inset:auto 0 0 0;background:#fff;transition:height 50ms linear}
+.bar b{position:absolute;top:6px;width:100%;text-align:center;font-size:17px;font-variant-numeric:tabular-nums;mix-blend-mode:difference;color:#fff}
+.mid{display:flex;flex-direction:column;gap:8px;min-height:0}
+.box{background:#090909;border:1px solid #2b2b2b;border-radius:10px;padding:7px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pill{padding:4px 9px;border:1px solid #3a3a3a;border-radius:6px;background:#000;color:#888;font-size:11px;letter-spacing:.4px;font-variant-numeric:tabular-nums}
+.ok{background:#fff;color:#000;border-color:#fff}
+button,input{background:#000;color:#fff;border:1px solid #444;border-radius:6px;padding:5px 10px;font:inherit;outline:none}
+button{cursor:pointer;font-size:11px;letter-spacing:.4px}
+button:hover{border-color:#fff}
+button.ok{background:#fff;color:#000;border-color:#fff}
+#sendMsg{background:#fff;color:#000;border-color:#fff}
+#messageBox{flex:1;min-width:160px;padding:6px 10px;font-weight:500}
+#messageBox:focus{border-color:#fff}
+#messageBox::placeholder{color:#555}
+#view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;border:1px solid #2b2b2b;border-radius:10px;background:#000;position:relative;overflow:hidden}
+canvas{max-width:100%;max-height:100%}
+#steer{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);width:40%;height:6px;background:rgba(0,0,0,.85);border:1px solid #666;border-radius:999px}
+#steer i{position:absolute;top:-5px;left:50%;width:10px;height:14px;margin-left:-5px;background:#fff;border-radius:2px}
+input[type=range]{padding:0;border:0;accent-color:#fff;cursor:pointer}
+input[type=number]{width:62px;padding:4px 6px}
+#info{margin-left:auto;color:#ccc;font-size:11px;font-variant-numeric:tabular-nums}
+.hint{margin-left:auto;color:#666;font-size:11px;font-weight:500}
+</style>
+</head>
+<body>
+<div class="col">THRUST<div class="bar"><i id="thrF"></i><b id="thrN">0</b></div></div>
+<div class="mid">
+  <div class="box">
+    <span class="pill" id="esp">ESP: --</span>
+    <span class="pill" id="vid">VIDEO: --</span>
+    <span class="pill" id="pad">NO GAMEPAD</span>
+    <span class="pill" id="det">PERSON: --</span>
+    <span class="pill" id="sav">SAVED: 0</span>
+    <button id="pick">CHOOSE SAVE FOLDER</button>
+    <span id="info"></span>
+  </div>
+  <div id="view"><canvas id="cv"></canvas><div id="steer"><i></i></div></div>
+  <div class="box">
+    <span class="pill" id="tftStatus">TFT: CONNECTING</span>
+    <button id="tftHud">HUD: OFF</button>
+    <input id="messageBox" type="text" maxlength="120" placeholder="Message for TFT...">
+    <button id="sendMsg">SEND</button>
+  </div>
+  <div class="box">
+    <span>MAX <b id="vmv"></b></span>
+    <input type="range" id="vm" min="0" max="5" step="0.1" value="3">
+    <span>BATT</span>
+    <input type="number" id="vb" min="6" max="8.4" step="0.1" value="8">V
+    <span class="hint">LS-X steer · RT thrust · A lift · D-pad power · B stop</span>
+  </div>
+</div>
+<div class="col">LIFT<div class="bar" id="lftBar"><i id="lftF"></i><b id="lftN">0</b></div></div>
+<video id="v" autoplay muted playsinline style="position:fixed;right:0;bottom:0;width:1px;height:1px;opacity:.01;pointer-events:none"></video>
+<script>
+const ESP_HOST='192.168.137.169',PI_HOST='192.168.137.32',SAVER='http://127.0.0.1:5050';
+const $=id=>document.getElementById(id),v=$('v'),cv=$('cv'),ctx=cv.getContext('2d');
+let on=0,lift=0,jx=0,jy=0,ws,open=0,pend=null,lastPing=0,rtt=0,espTripped=0,
+    pc=null,live=0,retrying=0,model=null,preds=[],dir=null,saved=0,lastSave=0,
+    saverOn=0,saving=0,lastT=0,lastMove=Date.now(),tftWS=null,tftRetry=null,hudOn=0,prev={};
+
+async function checkSaver(){
+  try{
+    const r=await fetch(SAVER+'/health',{signal:AbortSignal.timeout(900)});
+    saverOn=r.ok?1:0;
+    if(saverOn&&!dir){$('pick').textContent='AUTO: hovercraft_photos';$('sav').className='pill ok';}
+  }catch(_){saverOn=0;}
+}
+checkSaver();setInterval(checkSaver,5000);
+
+function setTft(m,ok){$('tftStatus').textContent='TFT: '+m;$('tftStatus').className='pill'+(ok?' ok':'');}
+function sendHud(force=false){
+  if(!hudOn||!tftWS||tftWS.readyState!==1||tftWS.bufferedAmount>0)return;
+  const conf=preds.length?Math.round(Math.max(...preds.map(p=>p.score))*100):0;
+  tftWS.send(JSON.stringify({
+    type:'telemetry',force,esp:!!open,rtt,lift:Math.round(lift),liftOn:!!on,
+    thrust:Math.round(jy*100),persons:preds.length,conf,tripped:!!espTripped
+  }));
+}
+function connectTFT(){
+  clearTimeout(tftRetry);
+  tftWS=new WebSocket(`ws://${PI_HOST}:8765`);
+  tftWS.onopen=()=>{setTft('CONNECTED',1);if(hudOn)sendHud(true);};
+  tftWS.onclose=()=>{setTft('OFFLINE',0);tftRetry=setTimeout(connectTFT,2000);};
+  tftWS.onerror=()=>tftWS.close();
+  tftWS.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='ack'&&d.status==='DISPLAYED')setTft('DISPLAYED',1);}catch(_){}};
+}
+function sendTFT(){
+  const b=$('messageBox'),t=b.value.trim();
+  if(!t)return;
+  if(!tftWS||tftWS.readyState!==1)return setTft('OFFLINE',0);
+  if(tftWS.bufferedAmount>0)return setTft('BUSY',0);
+  tftWS.send(JSON.stringify({type:'message',text:t}));
+  setTft('SENT',1);b.value='';
+}
+$('sendMsg').onclick=sendTFT;
+$('messageBox').onkeydown=e=>{if(e.key==='Enter')sendTFT();};
+$('tftHud').onclick=()=>{
+  hudOn=1-hudOn;
+  $('tftHud').textContent=hudOn?'HUD: ON':'HUD: OFF';
+  $('tftHud').className=hudOn?'ok':'';
+  if(hudOn)sendHud(true);
+  else if(tftWS&&tftWS.readyState===1)tftWS.send(JSON.stringify({type:'hud_off'}));
+};
+setInterval(()=>sendHud(false),1000);
+connectTFT();
+
+function draw(){
+  $('thrF').style.height=jy*100+'%';$('thrN').textContent=Math.round(jy*100);
+  $('lftF').style.height=lift+'%';$('lftN').textContent=Math.round(lift);
+  $('lftBar').style.opacity=on?1:.35;
+  $('steer').firstElementChild.style.left=(50+jx*47)+'%';
+  $('vmv').textContent=(+$('vm').value).toFixed(1)+' V';
+}
+const zero=()=>{on=lift=jx=jy=0;draw();},stopThrust=()=>{jx=jy=0;draw();};
+$('vm').oninput=draw;window.onblur=stopThrust;
+const setEsp=()=>{
+  $('esp').textContent=open?'ESP: '+rtt+' ms':'ESP: LOST';
+  $('esp').className='pill'+(open?' ok':'');
+};
+function connect(){
+  ws=new WebSocket(`ws://${ESP_HOST}:81/`);
+  ws.onopen=()=>{open=1;espTripped=0;setEsp();};
+  ws.onclose=()=>{if(open)stopThrust();open=0;espTripped=0;setEsp();setTimeout(connect,600);};
+  ws.onerror=()=>ws.close();
+  ws.onmessage=e=>{
+    if(e.data[0]==='R')return;
+    const p=e.data.split(',');
+    $('info').textContent=`L ${p[0]}%  R ${p[1]}%  ~${p[3]} V`;
+    espTripped=+p[4]?1:0;
+    if(espTripped)stopThrust();
+    if(pend!==null&&+p[5]===pend){rtt=(Date.now()%100000-pend+100000)%100000;pend=null;setEsp();}
+  };
+}
+connect();
+
+const dz=a=>Math.abs(a)<.12?0:(a-Math.sign(a)*.12)/.88,
+      tap=(g,i)=>{const p=g.buttons[i]?.pressed,r=p&&!prev[i];prev[i]=p;return r;};
+function pollPad(){
+  const g=[...navigator.getGamepads()].find(x=>x&&x.connected);
+  $('pad').textContent=g?'GAMEPAD OK':'NO GAMEPAD';
+  $('pad').className='pill'+(g?' ok':'');
+  if(!g)return stopThrust();
+  jx=Math.max(-1,Math.min(1,dz(g.axes[0])));
+  const rt=g.buttons[7]?g.buttons[7].value:0;
+  jy=rt<.05?0:rt;
+  if(tap(g,0))on=1-on;
+  if(tap(g,12))lift=Math.min(100,lift+5);
+  if(tap(g,13))lift=Math.max(0,lift-5);
+  if(tap(g,1))zero();
+  draw();
+}
+setInterval(()=>{
+  pollPad();
+  if(!open||ws.readyState!==1||ws.bufferedAmount>0)return;
+  const now=Date.now(),ts=now%100000;
+  if(pend!==null&&now-lastPing>1500)pend=null;
+  let ping=0;
+  if(pend===null&&now-lastPing>500){ping=1;pend=ts;lastPing=now;}
+  ws.send([on,Math.round(lift),Math.round((jy>.02?jx:0)*100),Math.round(jy*100),(+$('vm').value).toFixed(1),(+$('vb').value||8).toFixed(1),ts,ping].join(','));
+},33);
+
+v.addEventListener('playing',()=>{live=1;$('vid').textContent='VIDEO: LIVE';$('vid').className='pill ok';});
+function retry(){
+  if(retrying)return;
+  retrying=1;live=0;$('vid').textContent='VIDEO: RETRYING';$('vid').className='pill';
+  setTimeout(()=>{retrying=0;startVideo();},1500);
+}
+async function startVideo(){
+  if(pc)pc.close();
+  pc=new RTCPeerConnection({iceServers:[]});
+  pc.addTransceiver('video',{direction:'recvonly'});
+  pc.ontrack=e=>{v.srcObject=e.streams[0];v.play();try{e.receiver.jitterBufferTarget=0;e.receiver.playoutDelayHint=0;}catch(_){}};
+  pc.onconnectionstatechange=()=>{if(['failed','disconnected'].includes(pc.connectionState))retry();};
+  try{
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise(r=>{if(pc.iceGatheringState==='complete')return r();pc.onicegatheringstatechange=()=>pc.iceGatheringState==='complete'&&r();setTimeout(r,1000);});
+    const res=await fetch(`http://${PI_HOST}:8889/cam/whep`,{method:'POST',headers:{'Content-Type':'application/sdp'},body:pc.localDescription.sdp,signal:AbortSignal.timeout(5000)});
+    if(!res.ok)throw 0;
+    await pc.setRemoteDescription({type:'answer',sdp:await res.text()});
+  }catch(_){retry();}
+}
+startVideo();
+setInterval(()=>{if(v.currentTime!==lastT){lastT=v.currentTime;lastMove=Date.now();}else if(live&&Date.now()-lastMove>2500)retry();},1000);
+
+cocoSsd.load({base:'lite_mobilenet_v2'}).then(m=>{model=m;detect();});
+async function detect(){
+  while(1){
+    try{preds=live?(await model.detect(v)).filter(p=>p.class==='person'&&p.score>.5):[];}catch(_){preds=[];}
+    $('det').textContent='PERSON: '+(preds.length||'none');
+    $('det').className='pill'+(preds.length?' ok':'');
+    await new Promise(r=>setTimeout(r,150));
+  }
+}
+$('pick').onclick=async()=>{try{dir=await showDirectoryPicker({mode:'readwrite'});$('pick').textContent='FOLDER SET';$('sav').className='pill ok';}catch(_){}};
+function save(){
+  if(saving)return;
+  saving=1;lastSave=Date.now();
+  const best=Math.round(Math.max(...preds.map(p=>p.score))*100),
+        name=`${new Date().toISOString().replace(/[:.]/g,'-')}_${preds.length}person_${best}pct.jpg`;
+  cv.toBlob(async b=>{
+    try{
+      if(dir){const f=await dir.getFileHandle(name,{create:true}),w=await f.createWritable();await w.write(b);await w.close();saved++;}
+      else if(saverOn){const r=await fetch(SAVER+'/save',{method:'POST',headers:{'Content-Type':'image/jpeg','X-Filename':name},body:b});if(r.ok)saved++;}
+      $('sav').textContent='SAVED: '+saved;
+    }catch(_){}finally{saving=0;}
+  },'image/jpeg',.9);
+}
+
+function render(){
+  if(v.videoWidth&&v.readyState>=2){
+    if(cv.width!==v.videoWidth){cv.width=v.videoWidth;cv.height=v.videoHeight;}
+    ctx.drawImage(v,0,0);ctx.font='bold 16px system-ui';
+    for(const [x,y,w,h,s] of preds.map(p=>[...p.bbox,p.score])){
+      ctx.strokeStyle='#000';ctx.lineWidth=6;ctx.strokeRect(x,y,w,h);
+      ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.strokeRect(x,y,w,h);
+      const t=`PERSON ${Math.round(s*100)}%`,ty=y>28?y-6:y+h+20,tw=ctx.measureText(t).width+12;
+      ctx.fillStyle='#fff';ctx.fillRect(x,ty-17,tw,22);
+      ctx.fillStyle='#000';ctx.fillText(t,x+6,ty-1);
+    }
+    if(preds.length&&(dir||saverOn)&&Date.now()-lastSave>3000)save();
+  }else{
+    if(!cv.width){cv.width=1280;cv.height=720;}
+    ctx.fillStyle='#000';ctx.fillRect(0,0,cv.width,cv.height);
+    ctx.fillStyle='#555';ctx.font='bold 30px system-ui';ctx.textAlign='center';
+    ctx.fillText('NO VIDEO',cv.width/2,cv.height/2);ctx.textAlign='start';
+  }
+  requestAnimationFrame(render);
+}
+render();draw();
+</script>
+</body>
+</html>
